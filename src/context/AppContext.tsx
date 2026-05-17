@@ -16,7 +16,7 @@ type AppContextValue = {
   updateCartQty: (plantId: number, qty: number) => Promise<{ success: boolean; message: string }>;
   checkout: () => Promise<{ success: boolean; message?: string }>;
   refreshCustomerData: () => Promise<void>;
-  refreshTasks: () => Promise<void>;
+  refreshTasks: () => Promise<{ success: boolean; message?: string; count?: number }>;
   logout: () => Promise<void>;
 };
 
@@ -48,7 +48,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const tasksRes = await api.getTasks();
     if (tasksRes.success) {
       setTasks(tasksRes.data);
+      return { success: true, count: tasksRes.data.length };
     }
+    setTasks([]);
+    return { success: false, message: tasksRes.message || 'Could not load tasks', count: 0 };
   };
 
   const toggleWishlist = async (plantId: number) => {
@@ -112,10 +115,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     const loadData = async () => {
       setLoading(true);
+      let resolvedRole: Role = 'guest';
       const sessionRole = await api.getSessionRole();
       if (mounted && sessionRole.success) {
         const nextRole = sessionRole.data.role;
         if (nextRole === 'admin' || nextRole === 'caretaker' || nextRole === 'customer') {
+          resolvedRole = nextRole;
           setRole(nextRole);
         } else {
           setRole('guest');
@@ -126,11 +131,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPlants(plantsRes.data);
       }
 
-      if (role === 'customer') {
+      if (resolvedRole === 'customer') {
         await refreshCustomerData();
       }
 
-      if (role === 'caretaker') {
+      if (resolvedRole === 'caretaker') {
         await refreshTasks();
       }
       if (mounted) {

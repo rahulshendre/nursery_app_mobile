@@ -10,7 +10,7 @@ import { api } from '../services/api';
 type Props = NativeStackScreenProps<RootStackParamList, 'Auth'>;
 
 export function AuthScreen({ navigation }: Props) {
-  const { role, setRole } = useApp();
+  const { role, setRole, refreshTasks, refreshCustomerData } = useApp();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -34,13 +34,6 @@ export function AuthScreen({ navigation }: Props) {
     setSubmitting(true);
     const res = await api.login(loginEmail, password);
     if (!res.success) {
-      const isSchemaQueryError = (res.message || '').toLowerCase().includes('database error querying schema');
-      if (identifier === 'ram' && password === '123456' && isSchemaQueryError) {
-        setRole('caretaker');
-        navigation.replace('CaretakerDashboard');
-        setSubmitting(false);
-        return;
-      }
       setError(res.message || 'Login failed');
       setSubmitting(false);
       return;
@@ -48,6 +41,12 @@ export function AuthScreen({ navigation }: Props) {
     const role = res.data.role;
     if (role === 'admin' || role === 'caretaker' || role === 'customer') {
       setRole(role);
+      if (role === 'caretaker') {
+        await refreshTasks();
+      }
+      if (role === 'customer') {
+        await refreshCustomerData();
+      }
       switch (role) {
         case 'admin':
           navigation.replace('AdminDashboard');
@@ -63,6 +62,7 @@ export function AuthScreen({ navigation }: Props) {
           throw new Error(`Unhandled role ${neverRole}`);
         }
       }
+      setSubmitting(false);
       return;
     }
     setRole('guest');

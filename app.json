@@ -4,11 +4,11 @@
     "slug": "nursery_app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/logo.png",
+    "icon": "./assets/logo_main.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/logo.png",
+      "image": "./assets/logo_main.png",
       "resizeMode": "contain",
       "backgroundColor": "#0f5a2d"
     },
@@ -16,8 +16,10 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.rahulshendre.nurseryapp",
+      "versionCode": 2,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/logo.png",
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0f5a2d"
       },
       "edgeToEdgeEnabled": true,
@@ -25,6 +27,12 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "ecfb26b2-252f-4f6f-b4dd-619cebb67b9b"
+      }
+    },
+    "owner": "rahul_shendre"
   }
 }

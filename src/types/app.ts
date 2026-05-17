@@ -39,11 +39,13 @@ export type Order = {
   date: string;
 };
 
+export type TaskStatus = 'pending' | 'in_progress' | 'completed';
+
 export type TaskItem = {
   id: string;
   title: string;
   when: string;
-  priority: 'High' | 'Medium' | 'Low';
+  status: TaskStatus;
 };
 
 export type GrowthMeasurement = {

@@ -1,4 +1,5 @@
 import { GrowthMeasurement, Order, Plant, TaskItem } from '../types/app';
+import { getCurrentAuthUser } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 
 type ApiResponse<T> = {
@@ -9,12 +10,9 @@ type ApiResponse<T> = {
 
 export const api = {
   async getSessionRole(): Promise<ApiResponse<{ role: string }>> {
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-    if (userError || !user) {
-      return { success: false, data: { role: 'guest' }, message: userError?.message || 'No active session' };
+    const { user, error: userError } = await getCurrentAuthUser();
+    if (!user) {
+      return { success: false, data: { role: 'guest' }, message: userError || 'No active session' };
     }
 
     const { data: profileData, error: profileError } = await supabase
@@ -90,12 +88,9 @@ export const api = {
   },
 
   async getOrders(): Promise<ApiResponse<Order[]>> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const { user, error: authError } = await getCurrentAuthUser();
     if (!user) {
-      return { success: false, data: [], message: 'Not authenticated' };
+      return { success: false, data: [], message: authError || 'Not authenticated' };
     }
 
     const { data, error } = await supabase
@@ -185,12 +180,9 @@ export const api = {
   },
 
   async getTasks(): Promise<ApiResponse<TaskItem[]>> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const { user, error: authError } = await getCurrentAuthUser();
     if (!user) {
-      return { success: false, data: [], message: 'Not authenticated' };
+      return { success: false, data: [], message: authError || 'Not authenticated' };
     }
 
     const { data, error } = await supabase
@@ -203,12 +195,17 @@ export const api = {
       return { success: false, data: [], message: error.message };
     }
 
-    const mapped: TaskItem[] = data.map((row) => ({
-      id: `T-${row.id}`,
-      title: row.task_description,
-      when: row.scheduled_date || 'Scheduled',
-      priority: row.status === 'pending' ? 'High' : row.status === 'in_progress' ? 'Medium' : 'Low',
-    }));
+    const mapped: TaskItem[] = (data || []).map((row) => {
+      const rawStatus = row.status || 'pending';
+      const status: TaskItem['status'] =
+        rawStatus === 'in_progress' || rawStatus === 'completed' ? rawStatus : 'pending';
+      return {
+        id: `T-${row.id}`,
+        title: row.task_description || 'Task',
+        when: row.scheduled_date || 'Scheduled',
+        status,
+      };
+    });
     return { success: true, data: mapped };
   },
 
@@ -437,11 +434,9 @@ export const api = {
   },
 
   async getWishlist(): Promise<ApiResponse<number[]>> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await getCurrentAuthUser();
     if (!user) {
-      return { success: false, data: [], message: 'Not authenticated' };
+      return { success: false, data: [], message: authError || 'Not authenticated' };
     }
 
     const { data, error } = await supabase
@@ -458,11 +453,9 @@ export const api = {
   },
 
   async addWishlist(plantId: number): Promise<ApiResponse<boolean>> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await getCurrentAuthUser();
     if (!user) {
-      return { success: false, data: false, message: 'Not authenticated' };
+      return { success: false, data: false, message: authError || 'Not authenticated' };
     }
 
     const { error } = await supabase.from('wishlist').insert({ user_id: user.id, plant_id: plantId });
@@ -476,11 +469,9 @@ export const api = {
   },
 
   async removeWishlist(plantId: number): Promise<ApiResponse<boolean>> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await getCurrentAuthUser();
     if (!user) {
-      return { success: false, data: false, message: 'Not authenticated' };
+      return { success: false, data: false, message: authError || 'Not authenticated' };
     }
     const { error } = await supabase.from('wishlist').delete().eq('user_id', user.id).eq('plant_id', plantId);
     if (error) {
@@ -490,11 +481,9 @@ export const api = {
   },
 
   async getCart(): Promise<ApiResponse<{ plantId: number; qty: number }[]>> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await getCurrentAuthUser();
     if (!user) {
-      return { success: false, data: [], message: 'Not authenticated' };
+      return { success: false, data: [], message: authError || 'Not authenticated' };
     }
 
     const { data, error } = await supabase
@@ -514,11 +503,9 @@ export const api = {
   },
 
   async addToCart(plantId: number, qty = 1): Promise<ApiResponse<boolean>> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await getCurrentAuthUser();
     if (!user) {
-      return { success: false, data: false, message: 'Not authenticated' };
+      return { success: false, data: false, message: authError || 'Not authenticated' };
     }
 
     const { data: existing, error: existingError } = await supabase
@@ -551,11 +538,9 @@ export const api = {
   },
 
   async updateCartQty(plantId: number, qty: number): Promise<ApiResponse<boolean>> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await getCurrentAuthUser();
     if (!user) {
-      return { success: false, data: false, message: 'Not authenticated' };
+      return { success: false, data: false, message: authError || 'Not authenticated' };
     }
 
     if (qty <= 0) {
@@ -582,11 +567,9 @@ export const api = {
     deliveryAddress = 'Campus Hostel',
     paymentMethod = 'cod'
   ): Promise<ApiResponse<boolean>> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await getCurrentAuthUser();
     if (!user) {
-      return { success: false, data: false, message: 'Not authenticated' };
+      return { success: false, data: false, message: authError || 'Not authenticated' };
     }
     if (items.length === 0) {
       return { success: false, data: false, message: 'Cart empty' };
@@ -636,11 +619,17 @@ export const api = {
   },
 
   async getGrowthMeasurements(): Promise<ApiResponse<GrowthMeasurement[]>> {
+    const { user, error: authError } = await getCurrentAuthUser();
+    if (!user) {
+      return { success: false, data: [], message: authError || 'Not authenticated' };
+    }
+
     const { data, error } = await supabase
       .from('plant_analytics')
       .select(
         'id, plant_name, height_cm, width_cm, leaf_count, stem_diameter_mm, leaf_color, leaf_condition, sunlight_hours, temperature_celsius, humidity_percent, notes, measured_at'
       )
+      .eq('caretaker_id', user.id)
       .order('measured_at', { ascending: false });
     if (error) {
       return { success: false, data: [], message: error.message };
@@ -678,11 +667,9 @@ export const api = {
     humidityPercent?: number;
     notes?: string;
   }): Promise<ApiResponse<boolean>> {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await getCurrentAuthUser();
     if (!user) {
-      return { success: false, data: false, message: 'Not authenticated' };
+      return { success: false, data: false, message: authError || 'Not authenticated' };
     }
     const { error } = await supabase.from('plant_analytics').insert({
       plant_name: payload.plantName,

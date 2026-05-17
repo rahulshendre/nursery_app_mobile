@@ -41,9 +41,9 @@ export const orders: Order[] = [
 ];
 
 export const tasks: TaskItem[] = [
-  { id: 'T-201', title: 'Water indoor section', when: 'Today · 4:00 PM', priority: 'High' },
-  { id: 'T-203', title: 'Check leaf spots', when: 'Tomorrow · 9:00 AM', priority: 'Medium' },
-  { id: 'T-206', title: 'Fertilize pots row C', when: 'Wed · 8:30 AM', priority: 'Low' },
+  { id: 'T-201', title: 'Water indoor section', when: 'Today · 4:00 PM', status: 'pending' },
+  { id: 'T-203', title: 'Check leaf spots', when: 'Tomorrow · 9:00 AM', status: 'in_progress' },
+  { id: 'T-206', title: 'Fertilize pots row C', when: 'Wed · 8:30 AM', status: 'completed' },
 ];
 
 export function formatRupee(value: number): string {

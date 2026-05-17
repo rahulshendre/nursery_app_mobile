@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppButton, AppInput, SectionCard } from '../components/common';
 import { formatRupee } from '../data/mock';
 import { useApp } from '../context/AppContext';
 import { theme } from '../theme/theme';
 import { api } from '../services/api';
-import { GrowthMeasurement, Plant, RootStackParamList } from '../types/app';
+import { GrowthMeasurement, Plant, RootStackParamList, TaskItem } from '../types/app';
 
 function ListRow({ left, right }: { left: string; right: string }) {
   return (
@@ -145,28 +146,64 @@ export function TasksScreen() {
   const [newTaskDate, setNewTaskDate] = useState('');
   const [newTaskDesc, setNewTaskDesc] = useState('');
   const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const isAdmin = role === 'admin';
 
   const taskStats = useMemo(() => {
-    const source = isAdmin ? allTasks : tasks.map((task) => ({ status: task.priority === 'Low' ? 'completed' : 'pending' }));
+    const source: Array<{ status: string }> = isAdmin
+      ? allTasks
+      : tasks.map((task) => ({ status: task.status }));
     const pending = source.filter((task) => task.status === 'pending').length;
     const inProgress = source.filter((task) => task.status === 'in_progress').length;
     const completed = source.filter((task) => task.status === 'completed').length;
     return { total: source.length, pending, inProgress, completed };
   }, [allTasks, isAdmin, tasks]);
 
+  const loadCaretakerTasks = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+    setMessage('');
+    const res = await refreshTasks();
+    if (!res.success) {
+      setLoadError(true);
+      setMessage(res.message || 'Could not load your tasks.');
+    } else if ((res.count ?? 0) === 0) {
+      setMessage('No tasks assigned yet.');
+    }
+    setLoading(false);
+  }, [refreshTasks]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isAdmin) {
+        void loadCaretakerTasks();
+      }
+    }, [isAdmin, loadCaretakerTasks])
+  );
+
   useEffect(() => {
     const loadAdminTaskData = async () => {
       if (!isAdmin) {
         return;
       }
+      setLoading(true);
+      setLoadError(false);
+      setMessage('');
       const [allTasksRes, caretakersRes] = await Promise.all([api.getAllTasks(), api.getCaretakers()]);
       if (allTasksRes.success) {
         setAllTasks(allTasksRes.data);
+        if (allTasksRes.data.length === 0) {
+          setMessage('No tasks in system yet.');
+        }
+      } else {
+        setLoadError(true);
+        setMessage(allTasksRes.message || 'Could not load tasks.');
       }
       if (caretakersRes.success) {
         setCaretakers(caretakersRes.data);
       }
+      setLoading(false);
     };
     void loadAdminTaskData();
   }, [isAdmin]);
@@ -215,12 +252,29 @@ export function TasksScreen() {
     if (!Number.isFinite(numId)) {
       return;
     }
-    await api.updateTaskStatus(numId, 'completed');
-    await refreshTasks();
+    const res = await api.updateTaskStatus(numId, 'completed');
+    if (!res.success) {
+      setMessage(res.message || 'Could not update task');
+      return;
+    }
+    await loadCaretakerTasks();
   };
+
+  const caretakerTasks: Array<{ id: number; title: string; when: string; status: TaskItem['status'] }> = tasks.map(
+    (task) => ({
+      id: Number(task.id.replace('T-', '')),
+      title: task.title,
+      when: task.when,
+      status: task.status,
+    })
+  );
 
   return (
     <SectionCard title="Care Tasks" subtitle="Caretaker assignments">
+      {!isAdmin ? (
+        <AppButton text={loading ? 'Refreshing...' : 'Refresh'} variant="ghost" onPress={() => void loadCaretakerTasks()} />
+      ) : null}
+      {message ? <Text style={loadError ? styles.errorNotice : styles.notice}>{message}</Text> : null}
       <View style={styles.statsRow}>
         <ListRow left="Total" right={String(taskStats.total)} />
         <ListRow left="Pending" right={String(taskStats.pending)} />
@@ -244,8 +298,9 @@ export function TasksScreen() {
         </View>
       ) : null}
 
-      {(isAdmin ? allTasks : tasks.map((task) => ({ id: Number(task.id.replace('T-', '')), title: task.title, when: task.when, status: task.priority }))).map(
-        (task) => (
+      {loading ? <Text style={styles.empty}>Loading tasks...</Text> : null}
+      {!loading &&
+        (isAdmin ? allTasks : caretakerTasks).map((task) => (
           <View key={String(task.id)} style={styles.stack}>
             <ListRow left={`${task.title} · ${task.when}`} right={String(task.status)} />
             {isAdmin ? (
@@ -253,12 +308,11 @@ export function TasksScreen() {
                 <AppButton text="Complete" variant="ghost" onPress={() => void completeAdminTask(task.id)} />
                 <AppButton text="Delete" onPress={() => void removeTask(task.id)} />
               </View>
-            ) : (
+            ) : task.status !== 'completed' ? (
               <AppButton text="Mark completed" variant="ghost" onPress={() => void completeTask(`T-${task.id}`)} />
-            )}
+            ) : null}
           </View>
-        )
-      )}
+        ))}
     </SectionCard>
   );
 }
@@ -272,16 +326,32 @@ export function GrowthTrackerScreen() {
   const [leafCondition, setLeafCondition] = useState('');
   const [notes, setNotes] = useState('');
   const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
-  useEffect(() => {
-    const load = async () => {
-      const res = await api.getGrowthMeasurements();
-      if (res.success) {
-        setMeasurements(res.data);
+  const loadMeasurements = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+    setMessage('');
+    const res = await api.getGrowthMeasurements();
+    if (res.success) {
+      setMeasurements(res.data);
+      if (res.data.length === 0) {
+        setMessage('No measurements logged yet.');
       }
-    };
-    void load();
+    } else {
+      setMeasurements([]);
+      setLoadError(true);
+      setMessage(res.message || 'Could not load measurements.');
+    }
+    setLoading(false);
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadMeasurements();
+    }, [loadMeasurements])
+  );
 
   const save = async () => {
     if (!plantName.trim()) {
@@ -310,10 +380,7 @@ export function GrowthTrackerScreen() {
     setLeafCount('');
     setLeafCondition('');
     setNotes('');
-    const refreshed = await api.getGrowthMeasurements();
-    if (refreshed.success) {
-      setMeasurements(refreshed.data);
-    }
+    await loadMeasurements();
   };
 
   const uniquePlants = new Set(measurements.map((item) => item.plantName)).size;
@@ -329,7 +396,10 @@ export function GrowthTrackerScreen() {
   }, {});
 
   return (
-    <SectionCard title="Growth Tracker" subtitle="Measurements and health logs">
+    <SectionCard title="Growth Tracker" subtitle="Your plant measurements and health logs">
+      <AppButton text={loading ? 'Refreshing...' : 'Refresh'} variant="ghost" onPress={() => void loadMeasurements()} />
+      {message ? <Text style={loadError ? styles.errorNotice : styles.notice}>{message}</Text> : null}
+      {loading ? <Text style={styles.empty}>Loading measurements...</Text> : null}
       <View style={styles.statsRow}>
         <ListRow left="Total Measurements" right={String(measurements.length)} />
         <ListRow left="Plants Tracked" right={String(uniquePlants)} />
@@ -640,31 +710,69 @@ export function AdminPlantsScreen() {
   );
 }
 
+function orderMatchesFilter(status: string, filter: 'all' | 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled') {
+  if (filter === 'all') {
+    return true;
+  }
+  return (status || '').toLowerCase() === filter;
+}
+
 export function AdminOrdersScreen({ navigation }: AdminOrdersProps) {
   const [orders, setOrders] = useState<Array<{ id: number; status: string; total: number; date: string; customerId: string }>>([]);
   const [filter, setFilter] = useState<'all' | 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled'>('all');
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState('');
+  const [loadError, setLoadError] = useState(false);
 
-  useEffect(() => {
-    const load = async () => {
-      const res = await api.getAdminOrders();
-      if (res.success) {
-        setOrders(res.data);
+  const loadOrders = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+    setNotice('');
+    const res = await api.getAdminOrders();
+    if (res.success) {
+      setOrders(res.data);
+      if (res.data.length === 0) {
+        setNotice('No customer orders yet.');
       }
-    };
-    void load();
+    } else {
+      setOrders([]);
+      setLoadError(true);
+      setNotice(res.message || 'Could not load orders. Check admin role and database policies.');
+    }
+    setLoading(false);
   }, []);
 
-  const filteredOrders = orders.filter((order) => (filter === 'all' ? true : order.status === filter));
+  useFocusEffect(
+    useCallback(() => {
+      void loadOrders();
+    }, [loadOrders])
+  );
+
+  const filteredOrders = orders.filter((order) => orderMatchesFilter(order.status, filter));
+  const emptyMessage = loadError
+    ? null
+    : orders.length === 0
+      ? null
+      : filteredOrders.length === 0
+        ? 'No orders match this filter.'
+        : null;
+
   const updateStatus = async (orderId: number, status: 'pending' | 'confirmed' | 'shipped' | 'delivered' | 'cancelled') => {
-    await api.updateOrderStatus(orderId, status);
-    const refreshed = await api.getAdminOrders();
-    if (refreshed.success) {
-      setOrders(refreshed.data);
+    const res = await api.updateOrderStatus(orderId, status);
+    if (!res.success) {
+      Alert.alert('GreenGrow', res.message || 'Could not update order status.');
+      return;
     }
+    Alert.alert('GreenGrow', `Order #${orderId} set to ${status}.`);
+    await loadOrders();
   };
 
   return (
     <SectionCard title="Admin Orders" subtitle="All customer orders">
+      <View style={styles.buttonRow}>
+        <AppButton text={loading ? 'Refreshing...' : 'Refresh'} variant="ghost" onPress={() => void loadOrders()} />
+      </View>
+      {notice ? <Text style={loadError ? styles.errorNotice : styles.notice}>{notice}</Text> : null}
       <View style={styles.filterWrap}>
         {(['all', 'pending', 'confirmed', 'shipped', 'delivered', 'cancelled'] as const).map((item) => (
           <Pressable key={item} onPress={() => setFilter(item)} style={[styles.filterChip, filter === item ? styles.filterChipActive : undefined]}>
@@ -672,7 +780,8 @@ export function AdminOrdersScreen({ navigation }: AdminOrdersProps) {
           </Pressable>
         ))}
       </View>
-      {filteredOrders.length === 0 ? <Text style={styles.empty}>No orders for this filter.</Text> : null}
+      {loading ? <Text style={styles.empty}>Loading orders...</Text> : null}
+      {!loading && emptyMessage ? <Text style={styles.empty}>{emptyMessage}</Text> : null}
       {filteredOrders.map((order) => (
         <View key={order.id} style={styles.stack}>
           <Pressable onPress={() => navigation.navigate('OrderDetails', { orderId: `ORD-${order.id}` })}>
@@ -715,9 +824,13 @@ export function OrderDetailsScreen({ route, navigation }: OrderDetailsProps) {
         return;
       }
       setLoading(true);
+      setStatusMessage('');
       const res = await api.getOrderDetails(orderIdNum);
       if (res.success) {
         setDetails(res.data);
+      } else {
+        setDetails(null);
+        setStatusMessage(res.message || 'Could not load order details.');
       }
       setLoading(false);
     };
@@ -735,6 +848,7 @@ export function OrderDetailsScreen({ route, navigation }: OrderDetailsProps) {
   if (!details) {
     return (
       <SectionCard title="Order Details" subtitle="Order not found">
+        {statusMessage ? <Text style={styles.errorNotice}>{statusMessage}</Text> : null}
         <AppButton text="Back to Orders" variant="ghost" onPress={() => navigation.goBack()} />
       </SectionCard>
     );
@@ -791,13 +905,13 @@ export function OrderDetailsScreen({ route, navigation }: OrderDetailsProps) {
                 onPress={() => void updateStatus(status)}
                 style={[
                   styles.filterChip,
-                  details.order.status === status ? styles.filterChipActive : undefined,
+                  details.order.status.toLowerCase() === status ? styles.filterChipActive : undefined,
                 ]}
               >
                 <Text
                   style={[
                     styles.filterChipText,
-                    details.order.status === status ? styles.filterChipTextActive : undefined,
+                    details.order.status.toLowerCase() === status ? styles.filterChipTextActive : undefined,
                   ]}
                 >
                   {status}
@@ -826,6 +940,17 @@ const styles = StyleSheet.create({
     backgroundColor: theme.accentSoft,
     borderWidth: 1,
     borderColor: theme.border,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  errorNotice: {
+    color: '#9b1c1c',
+    backgroundColor: '#fdecec',
+    borderWidth: 1,
+    borderColor: '#f5c2c2',
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
